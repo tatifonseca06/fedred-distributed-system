@@ -1,0 +1,70 @@
+# FedRed · laboratorio local (primer avance)
+# Dos organizaciones autónomas: cada una con su Nodo Federado y su PostgreSQL.
+# Las bases sólo están en la red privada de su organización; los nodos se ven por la red "federacion".
+# Ojo: en una sola máquina esto demuestra aislamiento lógico, no tolerancia a caída de host.
+
+x-nodo: &nodo
+  build: ./services/nodo-federado
+  restart: unless-stopped
+
+x-pg: &pg
+  image: postgres:17-alpine
+  restart: unless-stopped
+  environment:
+    POSTGRES_USER: fedred
+    POSTGRES_PASSWORD: fedred-local-only
+    POSTGRES_DB: fedred
+  volumes:
+    - ./db/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U fedred -d fedred"]
+    interval: 3s
+    retries: 20
+
+services:
+  pg-a:
+    <<: *pg
+    networks: [red-org-a]
+    volumes:
+      - ./db/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - datos-org-a:/var/lib/postgresql/data
+
+  nodo-a:
+    <<: *nodo
+    environment:
+      ORG_ID: 0193b0a0-0000-7000-8000-00000000000a
+      ORG_SLUG: universidad-norte
+      NODE_ID: univ-norte-node01
+      DATABASE_URL: postgres://fedred:fedred-local-only@pg-a:5432/fedred
+    depends_on:
+      pg-a: { condition: service_healthy }
+    networks: [red-org-a, federacion]
+    ports: ["8081:8080"]
+
+  pg-b:
+    <<: *pg
+    networks: [red-org-b]
+    volumes:
+      - ./db/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - datos-org-b:/var/lib/postgresql/data
+
+  nodo-b:
+    <<: *nodo
+    environment:
+      ORG_ID: 0193b0a0-0000-7000-8000-00000000000b
+      ORG_SLUG: empresa-sur
+      NODE_ID: empresa-sur-node01
+      DATABASE_URL: postgres://fedred:fedred-local-only@pg-b:5432/fedred
+    depends_on:
+      pg-b: { condition: service_healthy }
+    networks: [red-org-b, federacion]
+    ports: ["8082:8080"]
+
+networks:
+  red-org-a: { internal: true }
+  red-org-b: { internal: true }
+  federacion: {}
+
+volumes:
+  datos-org-a:
+  datos-org-b:
